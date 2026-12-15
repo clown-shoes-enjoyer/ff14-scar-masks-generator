@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lichtenberg scar generator</title>
+<meta name="claude:search" content="A tool that grows branching Lichtenberg lightning-scar patterns from a strike point you click, or turns an uploaded scar image such as claw marks into a placeable, rotatable stamp. Sliders tune branches, thickness, wobble, style, a fine canopy, or the image's threshold, size and depth. It previews over an optional texture image and exports a scar mask, height map, crease mask and normal map as PNGs for texture modding.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f1ebe4,#1a0e10);--panel:light-dark(#fffaf5,#26161a);--ink:light-dark(#2a1418,#f1e6dc);--mut:light-dark(#6e5a5c,#b7a39f);--line:light-dark(#dccfc6,#3d272c);--acc:#d23f3a;--acc2:light-dark(#8f1f22,#ff7a6e)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:Archivo,Inter,sans-serif;line-height:1.05;margin:0}
+button,input,select{font:inherit}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+header{padding:20px 20px 8px;max-width:1400px;margin:0 auto;display:flex;gap:16px;align-items:end;flex-wrap:wrap;justify-content:space-between}
+header h1{font-size:clamp(30px,4vw,46px)}
+header p{margin:6px 0 0;color:var(--mut);max-width:62ch}
+main{max-width:1400px;margin:0 auto;padding:8px 20px 28px;display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:20px}
+@media(max-width:900px){main{grid-template-columns:minmax(0,1fr)}}
+.stage{background:#0d0607;border-radius:10px;overflow:hidden;position:relative;align-self:start}
+.stage canvas{display:block;width:100%;height:auto;cursor:crosshair;touch-action:manipulation}
+.hint{font-size:13px;color:var(--mut);margin:8px 2px 0}
+aside{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px;display:grid;gap:14px;align-self:start}
+aside h2{font-size:18px}
+.row{display:grid;gap:4px}
+.row label{display:flex;justify-content:space-between;font-size:14px;font-weight:500}
+.row output{color:var(--mut);font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;accent-color:var(--acc);height:28px}
+.seg{display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg button{border:0;background:transparent;color:var(--ink);padding:10px;min-height:44px;cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--acc);color:#fff}
+.btns{display:flex;flex-wrap:wrap;gap:8px}
+.btn{border:1px solid var(--line);background:transparent;color:var(--ink);border-radius:8px;padding:10px 12px;min-height:44px;cursor:pointer}
+.btn.pri{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+select{width:100%;min-height:44px;font-size:16px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:0 10px}
+.file{font-size:14px}
+.file input{font-size:14px;max-width:100%}
+#status{font-size:13px;color:var(--acc2);min-height:1.2em;margin:0}
+details{border-top:1px solid var(--line);padding-top:10px}
+.grp{display:grid;gap:14px}.grp[hidden]{display:none}
+.note{font-size:13px;color:var(--mut);margin:-6px 0 0}
+.btn[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:#fff}
+summary{cursor:pointer;font-weight:600;font-size:15px}
+</style>
+<header>
+  <div>
+    <h1>Lichtenberg scar generator</h1>
+    <p>Grow a lightning pattern from a strike point you click, or upload a scar shape of your own. Export the mask, height and normal maps to paint the scar into a face texture.</p>
+  </div>
+</header>
+<main>
+  <section>
+    <div class="stage"><canvas id="cv" width="1200" height="600" aria-label="Scar pattern preview"></canvas></div>
+    <p class="hint" id="hint">Red ring: strike point. Grey circles: no-go zones (nose, lips, piercings…). On AsymFaces textures the left half is the character's right side.</p>
+  </section>
+  <aside>
+    <h2>Pattern</h2>
+    <div class="row"><label for="tex">Texture size</label>
+      <select id="tex">
+        <option value="4096x2048">4096 × 2048 (AsymFaces face)</option>
+        <option value="2048x2048">2048 × 2048</option>
+        <option value="2048x1024">2048 × 1024</option>
+        <option value="1024x1024">1024 × 1024 (face paint)</option>
+      </select></div>
+    <div class="row file"><label for="tpl">Template image (optional)</label><input type="file" id="tpl" accept="image/png,image/jpeg,image/webp"></div>
+    <div class="row"><label>Source</label><div class="seg" role="group"><button id="mG" aria-pressed="true">Generate</button><button id="mI" aria-pressed="false">From image</button></div></div>
+    <div id="imgbox" class="grp" hidden>
+    <div class="row file"><label for="simg">Scar image</label><input type="file" id="simg" accept="image/png,image/jpeg,image/webp"></div>
+    <p class="note">High-contrast shapes work best. Click the canvas to place it.</p>
+    <div class="row"><label for="ithr">Threshold <output id="o_ithr"></output></label><input type="range" id="ithr" min="5" max="95" value="50"></div>
+    <div class="row"><label for="isof">Edge softness <output id="o_isof"></output></label><input type="range" id="isof" min="1" max="40" value="8"></div>
+    <div class="row"><label for="isz">Size <output id="o_isz"></output></label><input type="range" id="isz" min="3" max="100" value="22"></div>
+    <div class="row"><label for="irot">Rotation <output id="o_irot"></output></label><input type="range" id="irot" min="-180" max="180" value="0"></div>
+    <div class="row"><label for="idep">Depth <output id="o_idep"></output></label><input type="range" id="idep" min="10" max="200" value="100"></div>
+    <div class="btns"><button class="btn" id="iinv" aria-pressed="false">Light scar on dark</button><button class="btn" id="iflip" aria-pressed="false">Flip</button></div>
+    </div>
+    <div id="genbox" class="grp">
+    <div class="row"><label>Style</label><div class="seg" role="group"><button id="stN" aria-pressed="true">Natural</button><button id="stA" aria-pressed="false">Angular</button></div></div>
+    <div class="row"><label for="seed">Seed <output id="o_seed"></output></label><div class="btns"><input type="range" id="seed" min="1" max="999" value="5" style="flex:1"><button class="btn" id="rnd">Random</button></div></div>
+    <div class="row"><label for="ntr">Main channels <output id="o_ntr"></output></label><input type="range" id="ntr" min="2" max="16" value="10"></div>
+    <div class="row"><label for="len">Reach <output id="o_len"></output></label><input type="range" id="len" min="20" max="200" value="100"></div>
+    <div class="row"><label for="thk">Thickness <output id="o_thk"></output></label><input type="range" id="thk" min="20" max="250" value="100"></div>
+    <div class="row"><label for="brn">Branchiness <output id="o_brn"></output></label><input type="range" id="brn" min="0" max="250" value="100"></div>
+    <div class="row"><label for="wob">Wobble <output id="o_wob"></output></label><input type="range" id="wob" min="0" max="250" value="100"></div>
+    <div class="row"><label for="twg">Small twigs <output id="o_twg"></output></label><input type="range" id="twg" min="0" max="300" value="70"></div>
+    <div class="row"><label for="can">Fine canopy <output id="o_can"></output></label><input type="range" id="can" min="0" max="600" value="200"></div>
+    <div class="row"><label for="fnt">Canopy strength <output id="o_fnt"></output></label><input type="range" id="fnt" min="10" max="100" value="40"></div>
+    <div class="row"><label for="dwn">Downward pull <output id="o_dwn"></output></label><input type="range" id="dwn" min="0" max="100" value="30"></div>
+    <div class="row"><label for="fad">Fade with distance <output id="o_fad"></output></label><input type="range" id="fad" min="0" max="100" value="40"></div>
+    <div class="row"><label for="zr">No-go zone size <output id="o_zr"></output></label><input type="range" id="zr" min="20" max="500" value="140"></div>
+    <div class="btns"><button class="btn" id="clrz">Clear no-go zones</button><button class="btn" id="undo">Undo last zone</button></div>
+    </div>
+    <details open><summary>Export</summary>
+      <div class="btns" style="margin-top:10px">
+        <button class="btn pri" data-x="mask">Scar mask</button>
+        <button class="btn" data-x="height">Height map</button>
+        <button class="btn" data-x="crease">Crease mask</button>
+        <button class="btn" data-x="normal">Normal map</button>
+      </div>
+      <div class="row" style="margin-top:10px"><label for="gup">Normal green channel</label>
+        <select id="gup"><option value="up">Green up (FFXIV / OpenGL)</option><option value="down">Green down (DirectX)</option></select></div>
+      <p id="status" role="status"></p>
+    </details>
+  </aside>
+</main>
+<script>
+{
+const $ = id => document.getElementById(id);
+const cv = $('cv'), cx = cv.getContext('2d');
+const P = {style:'natural', W:4096, H:2048, ox:1390, oy:822, zones:[], mode:'gen', ix:1390, iy:1100, inv:false, flip:false};
+let simg = null;
+const sliders = ['seed','ntr','len','thk','brn','wob','twg','can','fnt','dwn','fad','zr','ithr','isof','isz','irot','idep'];
+let tpl = null, segs = [], dl = null;
+
+// remembered settings (this browser only)
+try { const s = JSON.parse(localStorage.getItem('lsg') || 'null');
+  if (s) { sliders.forEach(k => { if (s[k] != null) $(k).value = s[k]; });
+    ['style','W','H','ox','oy','ix','iy','inv','flip'].forEach(k => { if (s[k] != null) P[k] = s[k]; });
+    if (Array.isArray(s.zones)) P.zones = s.zones; $('tex').value = P.W + 'x' + P.H; } } catch (e) {}
+function save(){ try { const s = {...P}; sliders.forEach(k => s[k] = +$(k).value); localStorage.setItem('lsg', JSON.stringify(s)); } catch (e) {} }
+const V = k => +$(k).value;
+
+// ---------- generator ----------
+function mulberry(a){ return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+function generate(){
+  const r = mulberry(V('seed') * 7919 + 13);
+  const gauss = () => { let u = 0, v = 0; while (!u) u = r(); while (!v) v = r(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(6.2832 * v); };
+  const W = P.W, H = P.H, sc = Math.min(W, H) / 2048, ang8 = Math.PI / 4;
+  const ANG = P.style === 'angular', wob = V('wob') / 100, bm = V('brn') / 100;
+  let bp1 = 0.16 * bm, bp2 = 0.11 * bm, CELL = 26 * sc;
+  const out = [], occ = new Map(), parent = [0];
+  const key = (x, y) => Math.floor(x / CELL) + ',' + Math.floor(y / CELL);
+  const related = (a, b) => { for (let p = a; p; p = parent[p]) if (p === b) return true; for (let p = b; p; p = parent[p]) if (p === a) return true; return false; };
+  function branch(x, y, ang, w, len, level, par, free, canopy){
+    const id = parent.length; parent.push(par);
+    const step = 18 * sc, n = Math.max(2, Math.floor(len / step));
+    let drift = 0, base = ang, run = 0, dead = false, tapered = false;
+    if (ANG) ang = Math.round(ang / ang8) * ang8;
+    for (let i = 0; i < n; i++) {
+      const t = i / n, ww = w * (1 - 0.82 * t) * (0.85 + 0.3 * r());
+      if (ANG) {
+        if (--run <= 0) { const c = [ang + ang8, ang - ang8];
+          c.sort((a, b) => Math.abs(((a - base + 9.42) % 6.2832) - 3.14) + r() * 0.9 - Math.abs(((b - base + 9.42) % 6.2832) - 3.14) - r() * 0.9);
+          if (i > 0) ang = c[0]; run = 3 + Math.floor(r() * 8); }
+      } else { drift = drift * 0.6 + gauss() * 0.11 * wob; ang += drift * 0.5 + (base - ang) * 0.05; }
+      let nx = x + Math.cos(ang) * step, ny = y + Math.sin(ang) * step;
+      const z = P.zones.find(z => (nx - z.x) ** 2 + (ny - z.y) ** 2 < z.r ** 2);
+      if (z) { const away = Math.atan2(y - z.y, x - z.x); let tg = away + Math.PI / 2;
+        if (Math.abs(((tg - ang + 9.42) % 6.2832) - 3.14) > Math.PI / 2) tg = away - Math.PI / 2;
+        ang = base = tg; nx = x + Math.cos(ang) * step; ny = y + Math.sin(ang) * step;
+        if (P.zones.some(z => (nx - z.x) ** 2 + (ny - z.y) ** 2 < z.r ** 2)) dead = true; }
+      if (nx < 0 || ny < 0 || nx >= W || ny >= H) dead = true;
+      if (!dead && i > Math.max(5, free) && Math.hypot(nx - P.ox, ny - P.oy) > 150 * sc) {
+        const cx0 = Math.floor(nx / CELL), cy0 = Math.floor(ny / CELL);
+        for (let a = -1; a <= 1 && !dead; a++) for (let b = -1; b <= 1; b++) { const o = occ.get((cx0 + a) + ',' + (cy0 + b)); if (o != null && !related(id, o)) { dead = true; break; } }
+      }
+      if (!dead) occ.set(key(nx, ny), id);
+      if (dead && !tapered) { tapered = true; let k = 0; for (let j = out.length - 1; j >= 0 && k < 10 && j > out.length - 60; j--) if (out[j].id === id) { out[j].w *= 0.25 + 0.075 * k; k++; } }
+      if (!dead) out.push({x0: x, y0: y, x1: nx, y1: ny, w: Math.max(ww, 1.6 * sc), lv: level, id, c: canopy});
+      x = nx; y = ny;
+      if (level < 4 && ww > 1.8 * sc && t > 0.1 && r() < (level < 2 ? bp1 : bp2)) {
+        const sd = r() < 0.5 ? -1 : 1, da = ANG ? (r() < 0.5 ? ang8 : 2 * ang8) : (22 + r() * 36) * Math.PI / 180;
+        branch(x, y, ang + sd * da, ww * (0.45 + r() * 0.2), len * (1 - t) * (0.25 + r() * 0.25) + 30 * sc, level + 1, id, 0, canopy);
+      }
+    }
+  }
+  const N = V('ntr'), L = 1100 * sc * V('len') / 100, T = 19 * sc * V('thk') / 100, dwn = V('dwn') / 100;
+  const a0 = r() * 6.2832;
+  for (let k = 0; k < N; k++) {
+    const a = a0 + k * 6.2832 / N + (r() - 0.5) * 0.4;
+    const m = Math.max(0.3, 1 + dwn * 0.7 * Math.sin(a));
+    branch(P.ox + Math.cos(a) * 30 * sc, P.oy + Math.sin(a) * 24 * sc, a, T * (0.9 + r() * 0.2), L * m * (0.85 + r() * 0.3), 0, 0, 0, false);
+  }
+  // small twigs along the channels
+  const roots = out.filter(s => s.lv <= 2 && s.w > 4 * sc);
+  for (let k = 0, n = Math.min(V('twg'), roots.length); k < n; k++) {
+    const s = roots[Math.floor(r() * roots.length)], hd = Math.atan2(s.y1 - s.y0, s.x1 - s.x0) + (r() < 0.5 ? -1 : 1) * (0.5 + r() * 0.55);
+    branch(s.x1, s.y1, hd, Math.max(3 * sc, s.w * (0.35 + r() * 0.2)), (70 + r() * 160) * sc, 3, s.id, 3, false);
+  }
+  // fine canopy: thin feathery branches everywhere
+  CELL = 14 * sc; occ.clear(); out.forEach(s => occ.set(key(s.x1, s.y1), s.id));
+  bp1 = 0.34 * Math.max(bm, 0.5); bp2 = 0.28 * Math.max(bm, 0.5);
+  const croots = out.filter(s => s.lv <= 2 && s.w > 3 * sc);
+  for (let k = 0, n = Math.min(V('can'), croots.length * 3); k < n && croots.length; k++) {
+    const s = croots[Math.floor(r() * croots.length)], hd = Math.atan2(s.y1 - s.y0, s.x1 - s.x0) + (r() < 0.5 ? -1 : 1) * (0.5 + r() * 0.8);
+    branch(s.x1, s.y1, hd, (2.6 + r() * 1.4) * sc, (110 + r() * 310) * sc, 2, s.id, 3, true);
+  }
+  segs = out;
+}
+
+// ---------- image mode ----------
+// scar image -> 0..1 mask at the given canvas size (k = canvas px per texture px)
+function imageMask(cw, ch, k){
+  const c = document.createElement('canvas'); c.width = cw; c.height = ch;
+  const g = c.getContext('2d');
+  if (!simg) return {c, m: new Float32Array(cw * ch)};
+  const w = P.W * V('isz') / 100 * k, h = w * simg.naturalHeight / simg.naturalWidth;
+  g.translate(P.ix * k, P.iy * k); g.rotate(V('irot') * Math.PI / 180); if (P.flip) g.scale(-1, 1);
+  g.drawImage(simg, -w / 2, -h / 2, w, h);
+  const d = g.getImageData(0, 0, cw, ch).data, m = new Float32Array(cw * ch);
+  const th = V('ithr') / 100, so = V('isof') / 200;
+  for (let i = 0; i < cw * ch; i++) {
+    const a = d[i * 4 + 3] / 255; if (!a) continue;
+    const lum = (0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2]) / 255;
+    const v = P.inv ? lum : 1 - lum;                     // default: dark scar on a light background
+    const t = Math.min(1, Math.max(0, (v - (th - so)) / (2 * so)));
+    m[i] = t * t * (3 - 2 * t) * a;
+  }
+  return {c, m};
+}
+function maskToCanvas(m, cw, ch, rgb){
+  const c = document.createElement('canvas'); c.width = cw; c.height = ch;
+  const g = c.getContext('2d'), im = g.createImageData(cw, ch), d = im.data;
+  for (let i = 0; i < cw * ch; i++) { const v = m[i];
+    if (rgb) { d[i * 4] = rgb[0]; d[i * 4 + 1] = rgb[1]; d[i * 4 + 2] = rgb[2]; d[i * 4 + 3] = v * 255; }
+    else { d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = v * 255; d[i * 4 + 3] = 255; } }
+  g.putImageData(im, 0, 0); return c;
+}
+function blurC(src, px){ const d = document.createElement('canvas'); d.width = src.width; d.height = src.height;
+  const h = d.getContext('2d'); h.fillStyle = '#000'; h.fillRect(0, 0, d.width, d.height); h.filter = 'blur(' + px + 'px)'; h.drawImage(src, 0, 0); return d; }
+
+// ---------- rendering ----------
+function fade(s){ const d = Math.hypot(s.x0 - P.ox, s.y0 - P.oy), f = V('fad') / 100, sc = Math.min(P.W, P.H) / 2048;
+  return (1 - f) + f * Math.exp(-d / (900 * sc)); }
+function strokeAll(c, k, mode){
+  c.lineCap = 'round'; c.lineJoin = 'round';
+  const faint = V('fnt') / 100, sc = Math.min(P.W, P.H) / 2048;
+  for (const s of segs) {
+    if (mode === 'crease' && (s.c || s.lv > 1)) continue;
+    let w = s.w, a = fade(s) * (s.c ? faint : 1);
+    if (mode === 'ridge') { w = w * 1.5 + 4 * sc; a = fade(s) * (s.c ? faint * 0.6 : 1); }
+    if (mode === 'crease') w = w * 0.28;
+    c.globalAlpha = Math.min(1, a); c.lineWidth = w * k;
+    c.beginPath(); c.moveTo(s.x0 * k, s.y0 * k); c.lineTo(s.x1 * k, s.y1 * k); c.stroke();
+  }
+  c.globalAlpha = 1;
+}
+function draw(){
+  const w = cv.clientWidth || 1200, dpr = Math.min(2, devicePixelRatio || 1);
+  cv.width = Math.round(w * dpr); cv.height = Math.round(w * dpr * P.H / P.W);
+  const k = cv.width / P.W;
+  cx.fillStyle = '#2b2224'; cx.fillRect(0, 0, cv.width, cv.height);
+  if (tpl) { cx.globalAlpha = 0.85; cx.drawImage(tpl, 0, 0, cv.width, cv.height); cx.globalAlpha = 1; }
+  if (P.mode === 'img') {
+    const {m} = imageMask(cv.width, cv.height, k);
+    cx.drawImage(maskToCanvas(m, cv.width, cv.height, [232, 70, 63]), 0, 0);
+    cx.beginPath(); cx.arc(P.ix * k, P.iy * k, 6 * dpr, 0, 6.2832); cx.strokeStyle = '#ff7a6e'; cx.lineWidth = 2; cx.stroke();
+    if (!simg) { cx.fillStyle = '#b7a39f'; cx.font = (16 * dpr) + 'px Inter, sans-serif'; cx.textAlign = 'center'; cx.fillText('Upload a scar image to place it here', cv.width / 2, cv.height / 2); }
+    return;
+  }
+  cx.strokeStyle = '#e8463f'; strokeAll(cx, k, 'mask');
+  for (const z of P.zones) { cx.beginPath(); cx.arc(z.x * k, z.y * k, z.r * k, 0, 6.2832); cx.fillStyle = 'rgba(200,200,200,.18)'; cx.fill(); cx.strokeStyle = 'rgba(230,230,230,.7)'; cx.lineWidth = 1.5; cx.stroke(); }
+  cx.beginPath(); cx.arc(P.ox * k, P.oy * k, 10 * dpr, 0, 6.2832); cx.strokeStyle = '#ff7a6e'; cx.lineWidth = 3; cx.stroke();
+}
+let tmr = 0;
+function update(){ sliders.forEach(s => $('o_' + s).textContent = $(s).value); clearTimeout(tmr); tmr = setTimeout(() => { if (P.mode === 'gen') generate(); draw(); save(); }, 60); }
+
+// ---------- export ----------
+function full(mode, blur){
+  if (P.mode === 'img') {
+    const sc = Math.min(P.W, P.H) / 2048, {m} = imageMask(P.W, P.H, 1);
+    const base = maskToCanvas(m, P.W, P.H);
+    if (mode === 'mask') return base;
+    if (mode === 'ridge') return blurC(base, (blur || 5 * sc) + 3 * sc);
+    // crease: the middle of each stroke, found where a blurred copy stays bright
+    const b = blurC(base, 6 * sc).getContext('2d').getImageData(0, 0, P.W, P.H).data, cm = new Float32Array(P.W * P.H);
+    for (let i = 0; i < P.W * P.H; i++) { const v = b[i * 4] / 255; cm[i] = Math.min(1, Math.max(0, (v - 0.78) * 6)); }
+    const cc = maskToCanvas(cm, P.W, P.H); return blur ? blurC(cc, blur) : cc;
+  }
+  const c = document.createElement('canvas'); c.width = P.W; c.height = P.H;
+  const g = c.getContext('2d'); g.fillStyle = '#000'; g.fillRect(0, 0, c.width, c.height);
+  g.strokeStyle = '#fff'; strokeAll(g, 1, mode);
+  if (!blur) return c;
+  const d = document.createElement('canvas'); d.width = c.width; d.height = c.height;
+  const h = d.getContext('2d'); h.filter = 'blur(' + blur + 'px)'; h.drawImage(c, 0, 0); return d;
+}
+function heightField(){
+  const sc = Math.min(P.W, P.H) / 2048, W = P.W, H = P.H;
+  const rd = full('ridge', 5 * sc).getContext('2d').getImageData(0, 0, W, H).data;
+  const cr = full('crease', 2 * sc).getContext('2d').getImageData(0, 0, W, H).data;
+  const h = new Float32Array(W * H);
+  const dep = P.mode === 'img' ? V('idep') / 100 : 1;
+  for (let i = 0; i < W * H; i++) h[i] = dep * (rd[i * 4] - 0.55 * cr[i * 4]) / 255;
+  return h;
+}
+function toCanvas(fill){ const c = document.createElement('canvas'); c.width = P.W; c.height = P.H;
+  const g = c.getContext('2d'), im = g.createImageData(P.W, P.H); fill(im.data); g.putImageData(im, 0, 0); return c; }
+async function exportMap(which){
+  const st = $('status');
+  if (!dl) { st.textContent = 'Downloads aren’t available in this view. Open the page on claude.ai to save files.'; return; }
+  st.textContent = 'Rendering ' + which + ' at ' + P.W + ' × ' + P.H + '…';
+  await new Promise(r => setTimeout(r, 30));
+  let c;
+  if (which === 'mask') c = full('mask', 0);
+  else if (which === 'crease') c = full('crease', 0);
+  else {
+    const h = heightField(), W = P.W, H = P.H;
+    if (which === 'height') c = toCanvas(d => { for (let i = 0; i < W * H; i++) { const v = Math.max(0, Math.min(255, (h[i] * 0.85 + 0.12) * 255)); d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = v; d[i * 4 + 3] = 255; } });
+    else { const K = 9, gs = $('gup').value === 'up' ? 1 : -1;
+      c = toCanvas(d => { for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+        const i = y * W + x, xl = x ? i - 1 : i, xr = x < W - 1 ? i + 1 : i, yu = y ? i - W : i, ydn = y < H - 1 ? i + W : i;
+        const hx = (h[xr] - h[xl]) / 2, hy = (h[ydn] - h[yu]) / 2;
+        let nx = -K * hx, ny = gs * K * hy; const l = Math.hypot(nx, ny, 1); nx /= l; ny /= l; const nz = 1 / l;
+        d[i * 4] = 128 + 127 * nx; d[i * 4 + 1] = 128 + 127 * ny; d[i * 4 + 2] = 128 + 127 * nz; d[i * 4 + 3] = 255; } }); }
+  }
+  const blob = await new Promise(r => c.toBlob(r, 'image/png'));
+  try { await dl.save({filename: (P.mode === 'img' ? 'scar_' : 'lichtenberg_') + which + '_' + P.W + 'x' + P.H + '_seed' + V('seed') + '.png', data: blob}); st.textContent = 'Saved ' + which + '.'; }
+  catch (e) { st.textContent = e && e.code === 'declined' ? 'Save cancelled.' : 'Couldn’t save (' + ((e && e.code) || 'error') + ').'; }
+}
+
+// ---------- events ----------
+sliders.forEach(s => $(s).addEventListener('input', update));
+$('rnd').addEventListener('click', () => { $('seed').value = 1 + Math.floor(Math.random() * 999); update(); });
+const setStyle = s => { P.style = s; $('stN').setAttribute('aria-pressed', s === 'natural'); $('stA').setAttribute('aria-pressed', s === 'angular'); update(); };
+$('stN').addEventListener('click', () => setStyle('natural')); $('stA').addEventListener('click', () => setStyle('angular'));
+$('tex').addEventListener('change', () => { const [w, h] = $('tex').value.split('x').map(Number); const fx = w / P.W, fy = h / P.H;
+  P.ox *= fx; P.oy *= fy; P.zones = P.zones.map(z => ({x: z.x * fx, y: z.y * fy, r: z.r * Math.min(fx, fy)})); P.W = w; P.H = h; update(); });
+$('tpl').addEventListener('change', e => { const f = e.target.files[0]; if (!f) return; const im = new Image();
+  im.onload = () => { tpl = im; const fx = im.naturalWidth / P.W, fy = im.naturalHeight / P.H; P.ox *= fx; P.oy *= fy;
+    P.zones = P.zones.map(z => ({x: z.x * fx, y: z.y * fy, r: z.r * Math.min(fx, fy)})); P.W = im.naturalWidth; P.H = im.naturalHeight;
+    const o = [...$('tex').options].find(o => o.value === P.W + 'x' + P.H); if (o) $('tex').value = o.value; update(); };
+  im.src = URL.createObjectURL(f); });
+const setMode = m => { P.mode = m; $('mG').setAttribute('aria-pressed', m === 'gen'); $('mI').setAttribute('aria-pressed', m === 'img');
+  $('genbox').hidden = m !== 'gen'; $('imgbox').hidden = m !== 'img';
+  $('hint').textContent = m === 'gen' ? 'Red ring: strike point. Grey circles: no-go zones (nose, lips, piercings\u2026). Click to set the strike point; Shift+click or long-press adds a zone. On AsymFaces textures the left half is the character\u2019s right side.'
+    : 'Click or drag on the canvas to move the scar. On AsymFaces textures the left half is the character\u2019s right side.'; update(); };
+$('mG').addEventListener('click', () => setMode('gen')); $('mI').addEventListener('click', () => setMode('img'));
+const tog = (id, key) => $(id).addEventListener('click', () => { P[key] = !P[key]; $(id).setAttribute('aria-pressed', P[key]); update(); });
+tog('iinv', 'inv'); tog('iflip', 'flip');
+$('iinv').setAttribute('aria-pressed', P.inv); $('iflip').setAttribute('aria-pressed', P.flip);
+$('simg').addEventListener('change', e => { const f = e.target.files[0]; if (!f) return; const im = new Image();
+  im.onload = () => { simg = im;
+    // guess whether the scar is dark-on-light or light-on-dark from the image's corners
+    const t = document.createElement('canvas'); t.width = t.height = 16; const g = t.getContext('2d'); g.drawImage(im, 0, 0, 16, 16);
+    const d = g.getImageData(0, 0, 16, 16).data; let s = 0, n = 0;
+    for (const [x, y] of [[0,0],[15,0],[0,15],[15,15]]) { const i = (y * 16 + x) * 4; if (d[i + 3] > 10) { s += (d[i] + d[i + 1] + d[i + 2]) / 765; n++; } }
+    P.inv = n ? s / n < 0.5 : false; $('iinv').setAttribute('aria-pressed', P.inv); update(); };
+  im.src = URL.createObjectURL(f); });
+let dragging = false;
+cv.addEventListener('pointermove', e => { if (P.mode !== 'img' || !dragging) return; const [x, y] = at(e); P.ix = x; P.iy = y; update(); });
+let press = 0, pressT = 0;
+function at(e){ const b = cv.getBoundingClientRect(); return [(e.clientX - b.left) / b.width * P.W, (e.clientY - b.top) / b.height * P.H]; }
+cv.addEventListener('pointerdown', e => { if (P.mode === 'img') { dragging = true; cv.setPointerCapture(e.pointerId); const [x, y] = at(e); P.ix = x; P.iy = y; update(); return; } pressT = Date.now(); press = setTimeout(() => { const [x, y] = at(e); P.zones.push({x, y, r: V('zr') * Math.min(P.W, P.H) / 2048}); press = -1; update(); }, 550); });
+cv.addEventListener('pointerup', e => { if (P.mode === 'img') { dragging = false; return; } if (press === -1) { press = 0; return; } clearTimeout(press); const [x, y] = at(e);
+  if (e.shiftKey) P.zones.push({x, y, r: V('zr') * Math.min(P.W, P.H) / 2048}); else { P.ox = x; P.oy = y; } update(); });
+cv.addEventListener('pointerleave', () => clearTimeout(press));
+$('clrz').addEventListener('click', () => { P.zones = []; update(); });
+$('undo').addEventListener('click', () => { P.zones.pop(); update(); });
+document.querySelectorAll('[data-x]').forEach(b => b.addEventListener('click', () => exportMap(b.dataset.x)));
+const ro = new ResizeObserver(() => draw()); ro.observe(cv);
+if (P.style === 'angular') setStyle('angular'); else update();
+setMode('gen');
+if (window.claude && window.claude.use) window.claude.use('downloads').then(d => { dl = d; if (!d) $('status').textContent = 'Downloads aren’t available in this view. Open the page on claude.ai to save files.'; }).catch(() => {});
+else dl = { save: async ({filename, data}) => {            // hosted anywhere else: a normal browser download
+  const a = document.createElement('a'); a.href = URL.createObjectURL(data); a.download = filename;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 30000); return {status: 'saved'}; } };
+}
+</script>
+</body>
+</html>
