@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Lichtenberg scar generator</title>
-<meta name="claude:search" content="A tool that grows branching Lichtenberg lightning-scar patterns from a strike point you click, or turns an uploaded scar image such as claw marks into a placeable, rotatable stamp. Sliders tune branches, thickness, wobble, style, a fine canopy, or the image's threshold, size and depth. It previews over an optional texture image and exports a scar mask, height map, crease mask and normal map as PNGs for texture modding.">
+<meta name="claude:search" content="A tool that grows branching Lichtenberg lightning-scar patterns from a strike point you click, or turns an uploaded scar image such as claw marks into a placeable, rotatable stamp. Sliders tune branches, thickness, wobble, style (natural, angular, or electric with crackle, feathering and swelling), a fine canopy, or the image's threshold, size and depth. It previews over an optional texture image and exports a scar mask, height map, crease mask, normal map and singe mask as PNGs for texture modding.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
@@ -50,6 +50,7 @@ details{border-top:1px solid var(--line);padding-top:10px}
 .note{font-size:13px;color:var(--mut);margin:-6px 0 0}
 .btn[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:#fff}
 summary{cursor:pointer;font-weight:600;font-size:15px}
+.seg.seg3{grid-template-columns:1fr 1fr 1fr}
 </style>
 <header>
   <div>
@@ -84,7 +85,14 @@ summary{cursor:pointer;font-weight:600;font-size:15px}
     <div class="btns"><button class="btn" id="iinv" aria-pressed="false">Light scar on dark</button><button class="btn" id="iflip" aria-pressed="false">Flip</button></div>
     </div>
     <div id="genbox" class="grp">
-    <div class="row"><label>Style</label><div class="seg" role="group"><button id="stN" aria-pressed="true">Natural</button><button id="stA" aria-pressed="false">Angular</button></div></div>
+    <div class="row"><label>Style</label><div class="seg seg3" role="group"><button id="stN" aria-pressed="true">Natural</button><button id="stA" aria-pressed="false">Angular</button><button id="stE" aria-pressed="false">Electric</button></div></div>
+    <div id="elbox" class="grp" hidden>
+    <p class="note">Organic, wandering lines with a fine electric crackle, pinch-and-swell thickness, feathered edges and a soft swollen, singed look.</p>
+    <div class="row"><label for="crk">Crackle <output id="o_crk"></output></label><input type="range" id="crk" min="0" max="250" value="100"></div>
+    <div class="row"><label for="fth">Feathering <output id="o_fth"></output></label><input type="range" id="fth" min="0" max="200" value="100"></div>
+    <div class="row"><label for="swl">Swelling <output id="o_swl"></output></label><input type="range" id="swl" min="0" max="200" value="100"></div>
+    </div>
+    <div class="row"><label for="wcap">Soften widest lines <output id="o_wcap"></output></label><input type="range" id="wcap" min="0" max="100" value="0"></div>
     <div class="row"><label for="seed">Seed <output id="o_seed"></output></label><div class="btns"><input type="range" id="seed" min="1" max="999" value="5" style="flex:1"><button class="btn" id="rnd">Random</button></div></div>
     <div class="row"><label for="ntr">Main channels <output id="o_ntr"></output></label><input type="range" id="ntr" min="2" max="16" value="10"></div>
     <div class="row"><label for="len">Reach <output id="o_len"></output></label><input type="range" id="len" min="20" max="200" value="100"></div>
@@ -105,6 +113,7 @@ summary{cursor:pointer;font-weight:600;font-size:15px}
         <button class="btn" data-x="height">Height map</button>
         <button class="btn" data-x="crease">Crease mask</button>
         <button class="btn" data-x="normal">Normal map</button>
+        <button class="btn" data-x="singe">Singe mask</button>
       </div>
       <div class="row" style="margin-top:10px"><label for="gup">Normal green channel</label>
         <select id="gup"><option value="up">Green up (FFXIV / OpenGL)</option><option value="down">Green down (DirectX)</option></select></div>
@@ -118,7 +127,7 @@ const $ = id => document.getElementById(id);
 const cv = $('cv'), cx = cv.getContext('2d');
 const P = {style:'natural', W:4096, H:2048, ox:1390, oy:822, zones:[], mode:'gen', ix:1390, iy:1100, inv:false, flip:false};
 let simg = null;
-const sliders = ['seed','ntr','len','thk','brn','wob','twg','can','fnt','dwn','fad','zr','ithr','isof','isz','irot','idep'];
+const sliders = ['seed','ntr','len','thk','brn','wob','twg','can','fnt','dwn','fad','zr','ithr','isof','isz','irot','idep','crk','fth','swl','wcap'];
 let tpl = null, segs = [], dl = null;
 
 // remembered settings (this browser only)
@@ -135,7 +144,9 @@ function generate(){
   const r = mulberry(V('seed') * 7919 + 13);
   const gauss = () => { let u = 0, v = 0; while (!u) u = r(); while (!v) v = r(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(6.2832 * v); };
   const W = P.W, H = P.H, sc = Math.min(W, H) / 2048, ang8 = Math.PI / 4;
-  const ANG = P.style === 'angular', wob = V('wob') / 100, bm = V('brn') / 100;
+  const ANG = P.style === 'angular', EL = P.style === 'electric', wob = V('wob') / 100, bm = V('brn') / 100, crk = V('crk') / 100;
+  const T0 = 19 * sc * V('thk') / 100, knee = 0.55 * T0, soft = 1 - 0.6 * V('wcap') / 100;
+  const wfix = w => w <= knee ? w : knee + (w - knee) * soft;
   let bp1 = 0.16 * bm, bp2 = 0.11 * bm, CELL = 26 * sc;
   const out = [], occ = new Map(), parent = [0];
   const key = (x, y) => Math.floor(x / CELL) + ',' + Math.floor(y / CELL);
@@ -143,10 +154,12 @@ function generate(){
   function branch(x, y, ang, w, len, level, par, free, canopy){
     const id = parent.length; parent.push(par);
     const step = 18 * sc, n = Math.max(2, Math.floor(len / step));
-    let drift = 0, base = ang, run = 0, dead = false, tapered = false;
+    let drift = 0, base = ang, run = 0, dead = false, tapered = false, px = x, py = y;
     if (ANG) ang = Math.round(ang / ang8) * ang8;
+    const knots = []; if (EL) for (let q = 0; q < n / 5 + 2; q++) knots.push(0.72 + r() * 0.58);   // pinch and swell
     for (let i = 0; i < n; i++) {
-      const t = i / n, ww = w * (1 - 0.82 * t) * (0.85 + 0.3 * r());
+      const t = i / n; let ww = w * (1 - 0.82 * t) * (0.85 + 0.3 * r());
+      if (EL) { const kf = i / 5, k0 = Math.floor(kf); ww *= knots[k0] + (knots[k0 + 1] - knots[k0]) * (kf - k0); }
       if (ANG) {
         if (--run <= 0) { const c = [ang + ang8, ang - ang8];
           c.sort((a, b) => Math.abs(((a - base + 9.42) % 6.2832) - 3.14) + r() * 0.9 - Math.abs(((b - base + 9.42) % 6.2832) - 3.14) - r() * 0.9);
@@ -165,11 +178,13 @@ function generate(){
       }
       if (!dead) occ.set(key(nx, ny), id);
       if (dead && !tapered) { tapered = true; let k = 0; for (let j = out.length - 1; j >= 0 && k < 10 && j > out.length - 60; j--) if (out[j].id === id) { out[j].w *= 0.25 + 0.075 * k; k++; } }
-      if (!dead) out.push({x0: x, y0: y, x1: nx, y1: ny, w: Math.max(ww, 1.6 * sc), lv: level, id, c: canopy});
-      x = nx; y = ny;
+      let dx = nx, dy = ny;          // drawn point: the path plus a fine electric crackle
+      if (EL && !dead && i < n - 1 && crk > 0) { const g = gauss() * Math.min(7, 1.8 + 0.28 * ww / sc) * sc * crk * (r() > 0.18 ? 1 : 2); dx -= Math.sin(ang) * g; dy += Math.cos(ang) * g; }
+      if (!dead) out.push({x0: px, y0: py, x1: dx, y1: dy, w: Math.max(wfix(ww), 1.6 * sc), lv: level, id, c: canopy});
+      x = nx; y = ny; px = dx; py = dy;
       if (level < 4 && ww > 1.8 * sc && t > 0.1 && r() < (level < 2 ? bp1 : bp2)) {
         const sd = r() < 0.5 ? -1 : 1, da = ANG ? (r() < 0.5 ? ang8 : 2 * ang8) : (22 + r() * 36) * Math.PI / 180;
-        branch(x, y, ang + sd * da, ww * (0.45 + r() * 0.2), len * (1 - t) * (0.25 + r() * 0.25) + 30 * sc, level + 1, id, 0, canopy);
+        branch(px, py, ang + sd * da, ww * (0.45 + r() * 0.2), len * (1 - t) * (0.25 + r() * 0.25) + 30 * sc, level + 1, id, 0, canopy);
       }
     }
   }
@@ -185,6 +200,17 @@ function generate(){
   for (let k = 0, n = Math.min(V('twg'), roots.length); k < n; k++) {
     const s = roots[Math.floor(r() * roots.length)], hd = Math.atan2(s.y1 - s.y0, s.x1 - s.x0) + (r() < 0.5 ? -1 : 1) * (0.5 + r() * 0.55);
     branch(s.x1, s.y1, hd, Math.max(3 * sc, s.w * (0.35 + r() * 0.2)), (70 + r() * 160) * sc, 3, s.id, 3, false);
+  }
+  // electric: feathery fronds swept forward off the main channels, densest near the strike
+  if (EL && V('fth') > 0) {
+    const fm = V('fth') / 100, mains = out.filter(s => s.lv <= 1 && !s.c && s.w > 3 * sc);
+    for (const s of mains) {
+      const d = Math.hypot(s.x1 - P.ox, s.y1 - P.oy), p = 0.55 * fm * Math.max(0.3, Math.min(0.95, 1.2 - d / (900 * sc)));
+      if (r() > p) continue;
+      const hd = Math.atan2(s.y1 - s.y0, s.x1 - s.x0);
+      for (const sd of [-1, 1]) { if (r() < 0.3) continue;
+        branch(s.x1, s.y1, hd + sd * (22 + r() * 20) * Math.PI / 180, Math.max(2.2 * sc, Math.min(5 * sc, s.w * (0.25 + r() * 0.13))), (30 + r() * 4 * s.w / sc) * sc, 4, s.id, 12, false); }
+    }
   }
   // fine canopy: thin feathery branches everywhere
   CELL = 14 * sc; occ.clear(); out.forEach(s => occ.set(key(s.x1, s.y1), s.id));
@@ -237,6 +263,7 @@ function strokeAll(c, k, mode){
   for (const s of segs) {
     if (mode === 'crease' && (s.c || s.lv > 1)) continue;
     let w = s.w, a = fade(s) * (s.c ? faint : 1);
+    if (mode === 'halo') { w = w * 3 + 6 * sc; a *= s.c ? 0.25 : 0.6; }
     if (mode === 'ridge') { w = w * 1.5 + 4 * sc; a = fade(s) * (s.c ? faint * 0.6 : 1); }
     if (mode === 'crease') w = w * 0.28;
     c.globalAlpha = Math.min(1, a); c.lineWidth = w * k;
@@ -257,6 +284,7 @@ function draw(){
     if (!simg) { cx.fillStyle = '#b7a39f'; cx.font = (16 * dpr) + 'px Inter, sans-serif'; cx.textAlign = 'center'; cx.fillText('Upload a scar image to place it here', cv.width / 2, cv.height / 2); }
     return;
   }
+  if (P.style === 'electric') { cx.save(); cx.filter = 'blur(' + Math.max(1, 6 * k * Math.min(P.W, P.H) / 2048) + 'px)'; cx.strokeStyle = 'rgba(25,8,6,.75)'; strokeAll(cx, k, 'halo'); cx.restore(); }
   cx.strokeStyle = '#e8463f'; strokeAll(cx, k, 'mask');
   for (const z of P.zones) { cx.beginPath(); cx.arc(z.x * k, z.y * k, z.r * k, 0, 6.2832); cx.fillStyle = 'rgba(200,200,200,.18)'; cx.fill(); cx.strokeStyle = 'rgba(230,230,230,.7)'; cx.lineWidth = 1.5; cx.stroke(); }
   cx.beginPath(); cx.arc(P.ox * k, P.oy * k, 10 * dpr, 0, 6.2832); cx.strokeStyle = '#ff7a6e'; cx.lineWidth = 3; cx.stroke();
@@ -289,6 +317,12 @@ function heightField(){
   const cr = full('crease', 2 * sc).getContext('2d').getImageData(0, 0, W, H).data;
   const h = new Float32Array(W * H);
   const dep = P.mode === 'img' ? V('idep') / 100 : 1;
+  if (P.mode === 'gen' && P.style === 'electric') {
+    // flat marks sitting in soft swollen skin: a wide gentle swell, the line itself slightly sunken
+    const sw = full('ridge', 11 * sc).getContext('2d').getImageData(0, 0, W, H).data, mk = full('mask', 1.5 * sc).getContext('2d').getImageData(0, 0, W, H).data, S = V('swl') / 100;
+    for (let i = 0; i < W * H; i++) h[i] = (S * 0.9 * sw[i * 4] - 0.35 * mk[i * 4] - 0.3 * cr[i * 4]) / 255 + 0.1;
+    return h;
+  }
   for (let i = 0; i < W * H; i++) h[i] = dep * (rd[i * 4] - 0.55 * cr[i * 4]) / 255;
   return h;
 }
@@ -302,6 +336,12 @@ async function exportMap(which){
   let c;
   if (which === 'mask') c = full('mask', 0);
   else if (which === 'crease') c = full('crease', 0);
+  else if (which === 'singe') {
+    // scorched fur around the lines: a soft band that fades out from each mark
+    const sc = Math.min(P.W, P.H) / 2048, W = P.W, H = P.H;
+    const b = full('mask', 12 * sc).getContext('2d').getImageData(0, 0, W, H).data, m = full('mask', 0).getContext('2d').getImageData(0, 0, W, H).data;
+    c = toCanvas(d => { for (let i = 0; i < W * H; i++) { const v = Math.max(0, Math.min(1, (b[i * 4] * 2.6 - m[i * 4] * 0.4) / 255)) * 255; d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = v; d[i * 4 + 3] = 255; } });
+  }
   else {
     const h = heightField(), W = P.W, H = P.H;
     if (which === 'height') c = toCanvas(d => { for (let i = 0; i < W * H; i++) { const v = Math.max(0, Math.min(255, (h[i] * 0.85 + 0.12) * 255)); d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = v; d[i * 4 + 3] = 255; } });
@@ -320,8 +360,8 @@ async function exportMap(which){
 // ---------- events ----------
 sliders.forEach(s => $(s).addEventListener('input', update));
 $('rnd').addEventListener('click', () => { $('seed').value = 1 + Math.floor(Math.random() * 999); update(); });
-const setStyle = s => { P.style = s; $('stN').setAttribute('aria-pressed', s === 'natural'); $('stA').setAttribute('aria-pressed', s === 'angular'); update(); };
-$('stN').addEventListener('click', () => setStyle('natural')); $('stA').addEventListener('click', () => setStyle('angular'));
+const setStyle = s => { P.style = s; $('stN').setAttribute('aria-pressed', s === 'natural'); $('stA').setAttribute('aria-pressed', s === 'angular'); $('stE').setAttribute('aria-pressed', s === 'electric'); $('elbox').hidden = s !== 'electric'; update(); };
+$('stN').addEventListener('click', () => setStyle('natural')); $('stA').addEventListener('click', () => setStyle('angular')); $('stE').addEventListener('click', () => setStyle('electric'));
 $('tex').addEventListener('change', () => { const [w, h] = $('tex').value.split('x').map(Number); const fx = w / P.W, fy = h / P.H;
   P.ox *= fx; P.oy *= fy; P.zones = P.zones.map(z => ({x: z.x * fx, y: z.y * fy, r: z.r * Math.min(fx, fy)})); P.W = w; P.H = h; update(); });
 $('tpl').addEventListener('change', e => { const f = e.target.files[0]; if (!f) return; const im = new Image();
@@ -357,7 +397,7 @@ $('clrz').addEventListener('click', () => { P.zones = []; update(); });
 $('undo').addEventListener('click', () => { P.zones.pop(); update(); });
 document.querySelectorAll('[data-x]').forEach(b => b.addEventListener('click', () => exportMap(b.dataset.x)));
 const ro = new ResizeObserver(() => draw()); ro.observe(cv);
-if (P.style === 'angular') setStyle('angular'); else update();
+if (P.style === 'angular' || P.style === 'electric') setStyle(P.style); else update();
 setMode('gen');
 if (window.claude && window.claude.use) window.claude.use('downloads').then(d => { dl = d; if (!d) $('status').textContent = 'Downloads aren’t available in this view. Open the page on claude.ai to save files.'; }).catch(() => {});
 else dl = { save: async ({filename, data}) => {            // hosted anywhere else: a normal browser download
